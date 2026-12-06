@@ -9,7 +9,15 @@ import sys
 from pathlib import Path
 
 import workflows
-from adapters import endpoint, file_bytes, platform, read_pages, request
+from adapters import (
+    ServiceError,
+    endpoint,
+    file_bytes,
+    mineru_check,
+    platform,
+    read_pages,
+    request,
+)
 from storage import SkillError, Store, digest, encode
 
 
@@ -26,6 +34,10 @@ def parser():
         "--workspace", default=os.environ.get("DOCUTHINKER_WORKSPACE", ".docuthinker")
     )
     subs = p.add_subparsers(dest="command", required=True)
+    cmd = subs.add_parser("mineru-check")
+    cmd.add_argument(
+        "--mineru-url", default=os.environ.get("MINERU_URL") or "http://127.0.0.1:8000"
+    )
     for name in ("init", "documents", "catalog"):
         cmd = subs.add_parser(name)
         cmd.add_argument("--kb", default="default")
@@ -226,8 +238,11 @@ def main(argv=None):
     args = parser().parse_args(argv)
     store = None
     try:
-        store = Store(args.workspace)
-        result = run_command(store, args)
+        if args.command == "mineru-check":
+            result = mineru_check(args.mineru_url)
+        else:
+            store = Store(args.workspace)
+            result = run_command(store, args)
         print(encode({"ok": True, "result": result}))
         return 0
     except (SkillError, OSError, sqlite3.Error, TypeError, KeyError) as exc:
@@ -243,7 +258,10 @@ def main(argv=None):
                 store.event(run_id, args.command, {"error": type(exc).__name__})
             except (SkillError, sqlite3.Error):
                 pass
-        print(encode({"ok": False, "error": error}))
+        output = {"ok": False, "error": error}
+        if isinstance(exc, ServiceError):
+            output["diagnostic"] = exc.diagnostic
+        print(encode(output))
         return 2
     finally:
         if store:
