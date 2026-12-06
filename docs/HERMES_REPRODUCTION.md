@@ -167,10 +167,65 @@ hermes
 
 ### 5.1 主路径：真正调用 MinerU 解析 PDF
 
-MinerU 仍单独运行，选择 `pipeline`。API 常见地址为 `http://127.0.0.1:8000`；7860 是界面端口，不是解析 API。在 **WSL** 先检查：
+MinerU 仍单独运行，选择 `pipeline`。API 常见地址为 `http://127.0.0.1:8000`；7860 是界面端口，不是解析 API。**Windows MinerU 与 WSL Hermes 不一定共用同一个 loopback 地址，先检查连接，再上传 PDF。**
+
+按第 2 节更新仓库并执行 `install_skill.py --update` 后，在 **WSL** 执行：
 
 ```bash
-curl -fsS --max-time 10 http://127.0.0.1:8000/openapi.json -o /tmp/docuthinker-mineru-openapi.json &&
+python3 ~/.hermes/skills/docuthinker/scripts/docuthinker.py \
+  mineru-check --mineru-url http://127.0.0.1:8000
+```
+
+该命令只请求 `/openapi.json`，socket 超时为 10 秒，不上传文件、不创建数据库、不调用模型。成功应包含 `reachable: true`、`file_parse_post: true`、`pdf_parse_tested: false`。它只确认路由存在，尚未验证 pipeline、模型缓存或 PDF 解析。
+
+失败时看 `diagnostic.code`，不要立即重传：
+
+| 诊断 | 含义与下一步 |
+|---|---|
+| `CONNECTION_REFUSED` | 目标拒绝连接；检查 API 是否启动、地址和端口是否正确；不能据此说模型缓存坏了 |
+| `DNS_ERROR` | 当前运行环境无法解析服务主机名；检查名称与 DNS |
+| `TIMEOUT` | 通信等待超时，不能直接判断服务是否已收到/仍在处理；看 `elapsed_seconds` 和服务日志 |
+| `HTTP_ERROR` | 已收到 HTTP 错误；看 `http_status`，404 查路由，422 查参数，5xx 查服务日志 |
+| `MINERU_ROUTE_MISSING` | 能读到服务 JSON，但没有声明 POST `/file_parse`；确认是否为兼容 API |
+| `TLS_CERTIFICATE_ERROR` / `TLS_ERROR` | 检查 HTTPS 地址和证书配置，不关闭证书校验 |
+| `CONNECTION_INTERRUPTED` / `INVALID_HTTP_RESPONSE` | 连接中断或响应不完整；检查服务是否重启、退出 |
+| `NETWORK_UNREACHABLE` / `NETWORK_ERROR` | 检查当前环境的路由、地址和服务状态 |
+| `INVALID_JSON` | 返回的不是可解析 JSON；确认端口对应正确 API，而非网页或代理错误页 |
+
+PDF 上传的 socket 超时原本就是 1800 秒，不是整个程序的总时限。几秒内连接拒绝与等待很久后的超时不能按同一种方式处理。工具不会自动重试上传，也不会因失败写入一个成功文档。
+
+如果 MinerU 在 Windows，在 **当前 WSL 终端**执行以下命令检查 Windows 侧；命令通过 `powershell.exe` 调用 Windows PowerShell，不要把 `Get-NetTCPConnection` 直接粘到 Bash：
+
+```bash
+powershell.exe -NoProfile -Command 'Test-NetConnection 127.0.0.1 -Port 8000 | Select-Object TcpTestSucceeded'
+powershell.exe -NoProfile -Command 'Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | Select-Object LocalAddress,LocalPort'
+```
+
+- Windows 也不通且没有监听记录：先启动已有的 `API-DIFY.cmd`，保持 API 窗口开启；确认其实际 API 端口。只有 7860 的界面窗口不足以证明 8000 API 已启动。
+- Windows 可连接、WSL 不可连接：处理跨环境连接，先不要重新下载模型。Windows 11 22H2 或更新系统可使用 WSL 镜像网络，也可使用已有本地转发。下面给出镜像方式。
+- 连接检查通过、实际 `/file_parse` 仍失败：查看这次请求对应的 MinerU 控制台日志，区分 HTTP 错误、pipeline 加载失败、进程退出和真正等待超时。不要只凭文件大小推测耗时。
+
+仅在第二种情况下考虑镜像网络。在 **Windows PowerShell** 打开配置：
+
+```powershell
+notepad.exe "$env:USERPROFILE\.wslconfig"
+```
+
+保留原有配置，在现有 `[wsl2]` 节中设置下面一项；没有该节时再新增，不重复创建节：
+
+```ini
+[wsl2]
+networkingMode=mirrored
+```
+
+保存正在运行的 WSL/Hermes 工作后，在 Windows PowerShell 执行 `wsl --shutdown`。它会停止所有 WSL 发行版及其中的任务，Docker 的 WSL 后端也可能需要重新启动。重新打开 Ubuntu，然后再次运行 `mineru-check`；Windows MinerU API 窗口保持运行。若仍不通，记录两个环境的检查结果与监听地址，再进一步排查，不关闭防火墙。
+
+镜像网络的系统条件与行为见 [Microsoft WSL 网络文档](https://learn.microsoft.com/en-us/windows/wsl/networking)。不要直接把 NAT 网关 IP 的明文 HTTP 地址填入 Skill；当前适配器仍要求受支持的本地地址/转发或 HTTPS。
+
+也可独立用 curl 检查 OpenAPI（此项可选）：
+
+```bash
+curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:8000/openapi.json -o /tmp/docuthinker-mineru-openapi.json &&
 python3 - <<'PY'
 import json
 from pathlib import Path
@@ -461,7 +516,7 @@ python3 ~/.hermes/skills/docuthinker/scripts/docuthinker.py \
 | 选错免费模型 / 上下键失灵 | 第 3.2 节直接设置 OpenRouter；在 WSL 命令行执行，不是在聊天框 |
 | 找不到 PDF | 第 2 节检查下载目录、实际用户名和文件名；以 `ls` 成功为准 |
 | 回答仍引用旧 `pages.json` | 明确新 KB 为 equipment-repro；读回 documents；不要只说“这份文档” |
-| MinerU 连不上 / 端口 7860 | 使用真正 API 和 pipeline；先验证 WSL 能访问，再实际解析 |
+| MinerU 连不上 / 泛化网络错误 | 第 2 节更新并重新安装基础 Skill；第 5.1 节运行 mineru-check，区分 Windows/WSL、连接拒绝与超时 |
 | PDF 导入只有 page 0 或丢页 | 检查解析 JSON 是否带 `page_idx`；不要伪造 PDF 页码；JSON 备选另计 |
 | Metadata 无有效原文依据 | 重新读取真实 chunk/page/连续 quote；不要拼接句子；保留原数字 |
 | 无命中 | 检查字段目录、模型过滤是否过严及词法检索词；不得悄悄放宽用户明确条件 |
