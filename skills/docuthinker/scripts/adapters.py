@@ -1,8 +1,13 @@
 """Bounded HTTP adapters for existing DocuThinker and MinerU services."""
 
+import errno
+import http.client
 import json
 import os
 import re
+import socket
+import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,6 +18,71 @@ from pathlib import Path
 from storage import SkillError, encode
 
 MAX_FILE = 50 * 1024 * 1024
+
+
+class ServiceError(SkillError):
+    """Safe network diagnostics without response bodies, tokens or exception text."""
+
+    def __init__(self, message, code, **details):
+        super().__init__(message)
+        self.diagnostic = {"code": code, **details}
+
+
+def network_failure(exc):
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    number = getattr(reason, "errno", None)
+    if isinstance(reason, (TimeoutError, socket.timeout)) or number in {
+        errno.ETIMEDOUT,
+        10060,
+    }:
+        return (
+            "TIMEOUT",
+            "Service request timed out; check service logs before retrying the upload",
+        )
+    if isinstance(reason, ConnectionRefusedError) or number in {
+        errno.ECONNREFUSED,
+        10061,
+    }:
+        return (
+            "CONNECTION_REFUSED",
+            "Connection refused; check that the API is running at the configured address and port",
+        )
+    if isinstance(reason, socket.gaierror):
+        return (
+            "DNS_ERROR",
+            "Service hostname could not be resolved; check the hostname from the machine running this command",
+        )
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return (
+            "TLS_CERTIFICATE_ERROR",
+            "Service certificate verification failed; check the hostname and trusted certificate",
+        )
+    if isinstance(reason, ssl.SSLError):
+        return (
+            "TLS_ERROR",
+            "TLS connection failed; check the service HTTPS configuration",
+        )
+    if isinstance(
+        reason, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)
+    ):
+        return (
+            "CONNECTION_INTERRUPTED",
+            "Service connection was interrupted; check for a service crash or restart",
+        )
+    if number in {errno.ENETUNREACH, errno.EHOSTUNREACH, 10051, 10065}:
+        return (
+            "NETWORK_UNREACHABLE",
+            "Service network or host is unreachable; check routing from the machine running this command",
+        )
+    if isinstance(reason, http.client.HTTPException):
+        return (
+            "INVALID_HTTP_RESPONSE",
+            "Service returned an incomplete or invalid HTTP response; check service logs",
+        )
+    return (
+        "NETWORK_ERROR",
+        "Service network request failed; check the endpoint and service logs",
+    )
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,6 +133,17 @@ def request(
             raise SkillError("Invalid session token")
         headers["Authorization"] = "Bearer " + token
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    started = time.monotonic()
+
+    def failure(message, code, **details):
+        return ServiceError(
+            message,
+            code,
+            elapsed_seconds=round(time.monotonic() - started, 3),
+            timeout_seconds=timeout,
+            **details,
+        )
+
     try:
         with opener.open(
             urllib.request.Request(
@@ -75,15 +156,36 @@ def request(
             raise SkillError("Response exceeds 50 MiB")
         return json.loads(raw)
     except urllib.error.HTTPError as exc:
-        raise SkillError(
-            f"Service HTTP {exc.code}; check login, permissions and service logs"
+        raise failure(
+            f"Service HTTP {exc.code}; check the API route, request parameters, access and service logs",
+            "HTTP_ERROR",
+            http_status=exc.code,
         ) from None
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise SkillError(
-            "Service unavailable or timed out; check the configured endpoint"
-        ) from None
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        code, message = network_failure(exc)
+        raise failure(message, code) from None
     except (json.JSONDecodeError, UnicodeDecodeError):
-        raise SkillError("Service returned invalid JSON") from None
+        raise failure("Service returned invalid JSON", "INVALID_JSON") from None
+
+
+def mineru_check(base):
+    """Check the configured API without uploading a document or starting a job."""
+    spec = request(base, "/openapi.json", timeout=10)
+    paths = spec.get("paths", {}) if isinstance(spec, dict) else {}
+    route = paths.get("/file_parse", {}) if isinstance(paths, dict) else {}
+    if not isinstance(route, dict) or not isinstance(route.get("post"), dict):
+        raise ServiceError(
+            "Service is reachable, but OpenAPI does not advertise POST /file_parse; confirm the compatible MinerU API endpoint",
+            "MINERU_ROUTE_MISSING",
+            reachable=True,
+            file_parse_post=False,
+        )
+    return {
+        "reachable": True,
+        "file_parse_post": True,
+        "pdf_parse_tested": False,
+        "notice": "API route found. This does not validate model files, pipeline availability or PDF parsing.",
+    }
 
 
 def file_bytes(path):
