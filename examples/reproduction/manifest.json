@@ -1,0 +1,15 @@
+{
+  "fixture_version": 1,
+  "page_count": 6,
+  "evaluation_date": "2026-12-20",
+  "files": {
+    "DocuThinker_Reproduction_Corpus.pdf": {
+      "sha256": "d9e52de67bd906c73b96ec112f0040949a84f3114b6cf90f908b41f540906cb4",
+      "bytes": 59630
+    },
+    "DocuThinker_Reproduction_Corpus.pages.json": {
+      "sha256": "e836426cfb4e0343f8fb40a911a421699faddc615ebcc1b78ccd7fb3872ef420",
+      "bytes": 7504
+    }
+  }
+}
