@@ -1,0 +1,4 @@
+interface:
+  display_name: "DocuThinker"
+  short_description: "Local document search and reusable evidence workflows"
+  default_prompt: "Use $docuthinker to search my documents and verify the evidence."
