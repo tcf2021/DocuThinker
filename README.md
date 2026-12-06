@@ -1,64 +1,94 @@
 # DocuThinker
 
-文档分析与 RAG 平台。基于现有 FastAPI 项目持续迭代，复用 MinerU、MinIO 和 Milvus，实现自动 Metadata、LLM 意图过滤，以及可选的 LangGraph + CrewAI 多 Agent 问答。
+面向 Hermes Agent 的轻量文档分析 Skill。默认由 Hermes 理解问题、发现 Metadata、规划检索和生成回答；Python 标准库脚本负责文档入库、动态过滤、原文校验与可复用流程管理。
 
-## 已实现
-
-- PDF 上传 → MinerU pipeline 解析 → LangChain 切片 → LLM 发现业务字段 → BGE Embedding → Milvus 入库。
-- 原文、Markdown、图片和 JSON 保存到 MinIO；SQLite 管理账号、知识库、任务和活动索引版本。
-- 根据实际 Milvus JSON 自动生成字段目录，按用户、知识库和版本缓存，发布/回滚后自动更新。
-- Intent 输入包含问题、对话历史、授权字段说明、用户上下文与当前时间；输出 semantic_query 和结构化过滤条件。
-- 校验后生成 Milvus filter；登录身份、知识库和活动 revision 由后端强制限制。
-- LangGraph 编排检索、重排、澄清与回答；可切换 CrewAI 的证据分析、独立核验流程。
-- 原文引用、执行轨迹、失败重试、索引重建、活动版本切换和回滚。
+**本地文本模式无 pip 依赖、无需 Docker、不下载模型。** PDF 复用已有 MinerU API；大型知识库可按需连接原有 Milvus 平台。
 
 ## 快速开始
 
-完整逐步操作见 **[部署与使用手册](docs/DEPLOYMENT.md)**。已有项目在新版本目录运行：
+先准备 Python 3.10+ 和已经可用的 Hermes Agent。在独立目录下载本项目，不覆盖原平台安装目录：
 
 ```bash
-python3 scripts/upgrade.py --target ~/agent-lab/agent-platform --dry-run
-python3 scripts/upgrade.py --target ~/agent-lab/agent-platform
+git clone https://github.com/tcf2021/DocuThinker.git DocuThinker-skill
+cd DocuThinker-skill
+python3 scripts/install_skill.py
 ```
 
-随后在原安装目录配置实际内部模型：
+这会安装到默认配置的 `~/.hermes/skills/docuthinker`。指定其他 Hermes profile 时使用 `--dest /实际/profile/skills/docuthinker`。更新已有 Skill 时加 `--update`，旧版会备份到 profile 的 `skill-backups/`。
+
+在 Hermes 中输入：
+
+```text
+/docuthinker 把 /绝对路径/资料.md 建成本地知识库，回答我的问题并给出原文依据。
+```
+
+使用已有 PDF 服务：
+
+```text
+/docuthinker 使用 http://127.0.0.1:8000 的 MinerU pipeline 解析 /绝对路径/资料.pdf。
+回答“研发部门差旅报销需要哪些材料”，核对页码和原文。
+完成后把可复用步骤保存为一个流程，下次用另一份文档测试。
+```
+
+**不安装 Hermes 也能测试确定性工具：**
 
 ```bash
-cd ~/agent-lab/agent-platform
-python3 scripts/configure.py --agent --intent-mode auto
-docker compose up -d --force-recreate --wait agent
+python3 skills/docuthinker/scripts/docuthinker.py init --kb demo
+python3 skills/docuthinker/scripts/docuthinker.py ingest examples/skill-demo/pages.json --kb demo
+python3 skills/docuthinker/scripts/docuthinker.py search '研发部 差旅报销 材料' --kb demo
 ```
 
-打开 http://localhost:8020 。旧配置、账号和 state 保留。`--agent` 连接已经运行的 OpenAI-compatible 服务，不安装或启动生成式模型；未配置独立端点时复用原聊天服务。
+输出为 JSON；本地数据在当前目录 `.docuthinker/`。查询命令本身只返回证据，最终自然语言回答由宿主 Agent 生成。
 
-## 开发与测试
+## 执行、学习、复用
 
-Python 3.12，建议在 Linux/WSL 运行 Milvus Lite：
+```mermaid
+flowchart TD
+    A[当前任务与文档] --> B[Hermes 理解与检索]
+    B --> C[原文核验与执行轨迹]
+    C --> D[Hermes 提炼通用流程]
+    D --> E[保存版本化流程 / 导出 Skill]
+    E --> F[新任务复用与反馈]
+    F --> B
+    F --> D
+```
+
+轨迹记录操作、结果引用和校验状态，不保存原始问题、正文或答案。Hermes 从任务上下文提取通用步骤；代码拒绝从未校验的任务生成流程。复用时重新读取当前知识库的字段和权限，重新检索，不能把旧答案当成新任务结果。改进生成新版本，保留旧版。
+
+这是 **可复用流程记忆**，不是训练模型，也不保证一次成功后就能泛化到所有任务。
+
+## 两种模式
+
+| 能力 | 默认本地 Skill | 可选原平台 |
+|---|---|---|
+| 运行依赖 | Python 标准库、SQLite FTS5 | 原 Docker / FastAPI 服务 |
+| Metadata / Intent | Hermes 当前模型 + 结构化 JSON 校验 | 原模型接口、动态 Milvus 字段目录 |
+| 检索 | 中文 bigram / BM25 关键词检索 | BGE Embedding、Milvus、重排 |
+| PDF | 连接已有 MinerU，或导入解析 JSON | 原 MinerU pipeline 入库流程 |
+| 存储 | 本地 SQLite，保留原文件由用户管理 | MinIO 原文/图片/JSON + SQLite |
+| 权限 | 单个 OS 用户的本地工作目录 | 后端登录身份、KB、活动版本强制隔离 |
+| 引用 | 当前 run 的片段、页码、版本、原文核验 | 原网页引用与服务端校验 |
+| 多 Agent | 使用宿主模型的流程编排，无嵌套 CrewAI | 原 LangGraph / CrewAI 保留 |
+| 复用 | 执行轨迹 → 通用流程 → 版本反馈 → SKILL.md | 服务端轨迹可由 Hermes 总结 |
+
+本地 Metadata 只绑定有引用依据的切片；不把一页里的保留期限、部门或版本强加给整份 PDF。校验器确认来源对应关系，语义支持关系、适用范围和计算仍由 Agent 核对。显式筛选无结果时不会自动放宽。
+
+## 使用与代码
+
+- **[完整安装、使用、测试指南](docs/HERMES_SKILL.md)**
+- [Skill 入口](skills/docuthinker/SKILL.md)
+- [本地确定性工具](skills/docuthinker/scripts/docuthinker.py)
+- [流程版本与反馈](skills/docuthinker/scripts/workflows.py)
+- [原平台说明](PLATFORM.md) · [原部署手册](docs/DEPLOYMENT.md)
+
+原 `app/`、Docker 配置、账号和索引流程保留。此版本基于仓库已有的检索精简提交继续改造，不替换已安装平台的数据，也不创建新的前端框架。
+
+## 测试
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
-bash scripts/test_offline.sh
-.venv/bin/ruff check app scripts tests
-node --check app/static/app.js
+python3 -S -m unittest discover -s tests_skill -v
 ```
 
-测试使用真实 Milvus TCP 引擎、LangGraph 和 CrewAI 编排，外部模型/OCR/对象存储使用受控替身，不需要真实 API Key。[验证记录](VALIDATION.md) 区分本地测试与目标机器验收。GitHub Actions 配置在 `.github/workflows/ci.yml`。
+`-S` 禁用 site-packages，验证 Skill 路径确实不需要原平台依赖。测试包含实际 SQLite FTS5、中文检索、Metadata/过滤、版本检查、学习复用闭环与 HTTP 边界；模型决策和用户已有 MinerU/Milvus 服务需要实际环境验收。独立 CI 在 `.github/workflows/skill.yml`；原平台测试保留。
 
-## 代码与说明
-
-| 内容 | 入口 |
-|---|---|
-| 部署与升级步骤 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
-| Intent、权限、多 Agent 验收 | [docs/TESTING.md](docs/TESTING.md) |
-| 当前架构与限制 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Intent Prompt | [app/prompts/classify_intent.txt](app/prompts/classify_intent.txt) |
-| Intent 输入/输出与编译入口 | [app/classify_intent.py](app/classify_intent.py) |
-| Metadata 自动目录 | [app/metadata_catalog.py](app/metadata_catalog.py) |
-| Metadata 字段发现 | [app/metadata_agent.py](app/metadata_agent.py) |
-| LangGraph 编排 | [app/graphs.py](app/graphs.py) |
-| CrewAI 分析/核验 | [app/crew_agents.py](app/crew_agents.py) |
-
-当前支持 PDF 上传和按账号隔离的知识库；Word 原生上传、共享知识库及组织 RBAC 尚未实现。默认 auto/llm 路径使用动态 Schema，不依赖固定业务字段映射。
-
-应用 v5.0；存储 Schema 沿用 v3，避免不必要的历史数据迁移。不提交 settings.json、.env、账号数据库、文档内容、模型缓存或 API Key。
+参考：[Hermes Skills System](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills) · [Creating Skills](https://hermes-agent.nousresearch.com/docs/developer-guide/creating-skills)。本项目是兼容该格式的独立 Skill，不是 Hermes 官方组件。

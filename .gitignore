@@ -5,8 +5,14 @@ __pycache__/
 *.pyc
 
 .venv/
+.venv-platform/
 .crew/
 .crewai/
 .uv/
 test-results.xml
 *.log
+
+# Private local skill data, session tokens and generated procedures.
+.docuthinker/
+.docuthinker-*/
+skill-exports/
