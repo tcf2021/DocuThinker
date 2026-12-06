@@ -21,6 +21,31 @@ inspect them with the host's file/vision tools when necessary. MinerU runs
 separately; the helper does not install it. Use loopback/tunneled URLs or HTTPS.
 The adapter refuses redirects.
 
+Before the first PDF upload, or after a connection error, check the exact API
+from the same terminal that runs the helper:
+
+```bash
+python3 "$CLI" mineru-check --mineru-url http://127.0.0.1:8000
+```
+
+This sends only GET `/openapi.json`, with a 10-second socket timeout; it does not
+upload files, initialize a workspace or validate the pipeline/model cache.
+Require the advertised POST `/file_parse` route before claiming compatibility.
+If OpenAPI is disabled, confirm the endpoint from the service's actual docs;
+a missing OpenAPI endpoint alone does not prove the parsing API is absent.
+
+Service failures keep exit code 2 and add `diagnostic.code`, elapsed seconds and
+the configured socket timeout when a request failed. Distinguish
+`CONNECTION_REFUSED`, `DNS_ERROR`, `TIMEOUT`, `HTTP_ERROR` and TLS errors. The PDF
+socket timeout is already 1800 seconds; it is not a total execution deadline.
+A timeout does not prove the server stopped processing. Do not blindly repeat
+uploads. Inspect the service terminal and confirm readiness first. Do not infer
+GPU/cache failure from a network error. When the API runs on Windows and the
+helper in WSL, verify both sides: their loopback addresses may differ in NAT
+mode. Use an existing local tunnel or mirrored networking; keep endpoint and
+certificate validation enabled. Do not substitute author JSON for a failed PDF
+parse without explicitly switching the test path and reporting it.
+
 Input is limited to 50 MiB; extracted text to 20 million characters. Chunks use
 1,000 characters with 160-character overlap within page boundaries. Duplicate
 content+filename+KB is idempotent. Changed content becomes a new document; select
