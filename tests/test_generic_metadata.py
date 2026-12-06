@@ -133,11 +133,11 @@ def test_real_milvus_attribute_and_or_and_missing(env):
             "locations": ["上海"],
         }
     )
-    env.document(
+    other = env.document(
         filename="other.pdf",
         metadata={"attributes": {"department": ["财务部"], "product": ["ZX100"]}},
     )
-    env.document(filename="missing.pdf")
+    missing = env.document(filename="missing.pdf")
     filters = {
         "attributes": {"department": ["研发部", "销售部"], "product": ["ZX100"]},
         "topics": ["售后"],
@@ -157,8 +157,13 @@ def test_real_milvus_attribute_and_or_and_missing(env):
     assert not ask(
         env, "SN-999", filters={"attributes": {"department": ["不存在的部门"]}}
     )["sources"]
-    inferred = ask(env, "研发部 ZX100 的售后资料")
-    assert {r["doc"] for r in inferred["sources"]} == {good["id"]}
+    # Manual planning must not infer filters from question keywords. The model
+    # path is covered by test_llm_selects_new_key_and_semantic_value_real_milvus.
+    manual = ask(env, "研发部 ZX100 的售后资料")
+    assert manual["intent"]["planner"] == "manual"
+    assert {r["doc"] for r in manual["sources"]} == {
+        good["id"], other["id"], missing["id"]
+    }
 
 
 def test_real_milvus_attribute_isolation_and_snapshot(env):
