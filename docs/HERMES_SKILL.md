@@ -1,5 +1,7 @@
 # DocuThinker 轻量 Skill：安装、使用与验收
 
+需要一步步与老师复现时，使用 **[新版测试手册](HERMES_REPRODUCTION.md)**：提供 6 页测试 PDF、Windows 下载目录、Hermes/OpenRouter 配置、12 道题及标准答案、流程复用和导出安装的验收步骤。
+
 ## 1. 这次改了什么
 
 基于 `f4fca23`，保留其中 `32d00bd` 的检索精简：移除旧规则规划器、统一预览/问答规划入口、只使用当前索引结构、增加升级兼容性预检。原 FastAPI 平台和 Docker 配置继续保留。
@@ -38,7 +40,7 @@ python3 scripts/install_skill.py --update
 python3 scripts/install_skill.py --dest /实际配置目录/skills/docuthinker
 ```
 
-这里只安装 DocuThinker Skill，不安装 Hermes 主程序。Hermes 本身的安装与模型配置按[官方快速开始](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart)。已有 OpenRouter 配置由 Hermes 使用，本地 Skill 不需要再填一遍 Key。
+这里只安装 DocuThinker Skill，不安装 Hermes 主程序。主程序安装、选错免费模型和方向键无反应时的 OpenRouter 配置，见[新版测试手册第 3 节](HERMES_REPRODUCTION.md#3-hermes-安装和-openrouter-配置)，也可参考[官方快速开始](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart)。已有 OpenRouter 配置由 Hermes 使用，本地 Skill 不需要再填一遍 Key。
 
 ## 3. 先做一个不调用模型的检查
 
@@ -63,12 +65,13 @@ python3 ~/.hermes/skills/docuthinker/scripts/docuthinker.py \
 
 ## 4. 在 Hermes 中使用
 
-打开平常使用的 Hermes 会话，输入：
+打开平常使用的 Hermes 会话，先使用仓库自带的文件。下面按第 2 节的安装位置和当前用户 `tcf12` 编写；其他用户应替换为实际用户名：
 
 ```text
 /docuthinker
 使用 /home/tcf12/agent-lab/docuthinker-data 作为工作目录。
-把 /mnt/d/资料/制度.md 导入 research 知识库。
+先检查 /home/tcf12/agent-lab/DocuThinker-skill/examples/skill-demo/pages.json 存在，
+再将它导入 research 知识库。
 回答“研发部门差旅报销必须交哪些材料”，并给出原文依据。
 如果有必要，自动从实际文档识别 Metadata，再筛选检索。
 ```
@@ -81,12 +84,13 @@ Agent 应执行：初始化/导入 → 读取字段目录和片段 → 根据实
 
 ## 5. 继续使用你已有的 MinerU
 
-MinerU 仍单独启动。确认 API 可达，使用 API 端口（常见 8000），不是 Gradio 的 7860。
+MinerU 仍单独启动。确认 API 可达，使用 API 端口（常见 8000），不是 Gradio 的 7860。先按[新版测试手册第 2 节](HERMES_REPRODUCTION.md#2-更新仓库把-pdf-放到下载)将测试 PDF 放进下载目录，并确认文件存在：
 
 ```text
 /docuthinker
-用 http://127.0.0.1:8000 的 MinerU pipeline 解析 /mnt/d/资料/source.pdf，
-工作目录 /home/tcf12/agent-lab/docuthinker-data，知识库 research。
+用 http://127.0.0.1:8000 的 MinerU pipeline 解析
+/mnt/c/Users/tcf12/Downloads/DocuThinker_Reproduction_Corpus.pdf，
+工作目录 /home/tcf12/agent-lab/docuthinker-data，知识库 equipment-repro。
 比较文档中的两个版本，保留原始页码并说明适用范围。
 ```
 
@@ -94,8 +98,11 @@ MinerU 仍单独启动。确认 API 可达，使用 API 端口（常见 8000）�
 
 ```bash
 python3 ~/.hermes/skills/docuthinker/scripts/docuthinker.py \
-  --workspace ~/agent-lab/docuthinker-data ingest /mnt/d/资料/source.pdf \
-  --kb research --mineru-url http://127.0.0.1:8000
+  --workspace ~/agent-lab/docuthinker-data init --kb equipment-repro
+python3 ~/.hermes/skills/docuthinker/scripts/docuthinker.py \
+  --workspace ~/agent-lab/docuthinker-data ingest \
+  /mnt/c/Users/tcf12/Downloads/DocuThinker_Reproduction_Corpus.pdf \
+  --kb equipment-repro --mineru-url http://127.0.0.1:8000
 ```
 
 WSL 访问不到 Windows 的 API 时，需要先解决服务监听/转发；Skill 不会自动改变你的网络设置。可用本地端口转发或 HTTPS 地址。

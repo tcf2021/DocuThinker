@@ -16,13 +16,19 @@ python3 scripts/install_skill.py
 
 这会安装到默认配置的 `~/.hermes/skills/docuthinker`。指定其他 Hermes profile 时使用 `--dest /实际/profile/skills/docuthinker`。更新已有 Skill 时加 `--update`，旧版会备份到 profile 的 `skill-backups/`。
 
-在 Hermes 中输入：
+在项目目录运行 `hermes`，先用仓库自带的虚构资料检查完整流程：
 
 ```text
-/docuthinker 把 /绝对路径/资料.md 建成本地知识库，回答我的问题并给出原文依据。
+/docuthinker
+先检查当前项目中 examples/skill-demo/pages.json 的实际绝对路径。
+使用 ~/agent-lab/docuthinker-data 作为工作目录，导入 research 知识库。
+回答“研发部差旅报销需要哪些材料”，给出实际原文和页码。
+必要时从文档自动识别 Metadata，检索并核验引用。
 ```
 
-使用已有 PDF 服务：
+要与老师一起复现 PDF 解析、动态字段、跨文档复用及反馈改进，使用 **[6 页 PDF 与逐步测试手册](docs/HERMES_REPRODUCTION.md)**。手册提供下载目录、OpenRouter 配置、12 道测试题、标准答案和记录表。
+
+使用自己的 PDF 时，将下面的文件路径替换为已经存在的真实路径，并先确认 MinerU API 地址：
 
 ```text
 /docuthinker 使用 http://127.0.0.1:8000 的 MinerU pipeline 解析 /绝对路径/资料.pdf。
@@ -76,6 +82,7 @@ flowchart TD
 ## 使用与代码
 
 - **[完整安装、使用、测试指南](docs/HERMES_SKILL.md)**
+- **[与老师复现：测试 PDF、12 道题与验收记录](docs/HERMES_REPRODUCTION.md)**
 - [Skill 入口](skills/docuthinker/SKILL.md)
 - [本地确定性工具](skills/docuthinker/scripts/docuthinker.py)
 - [流程版本与反馈](skills/docuthinker/scripts/workflows.py)
