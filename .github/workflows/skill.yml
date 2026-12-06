@@ -1,0 +1,24 @@
+name: Test lightweight skill
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  skill:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.10', '3.12']
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Verify without site packages or model credentials
+        run: python -S -m unittest discover -s tests_skill -v
+      - name: Compile the portable helper
+        run: python -S -m compileall -q skills/docuthinker/scripts scripts/install_skill.py
